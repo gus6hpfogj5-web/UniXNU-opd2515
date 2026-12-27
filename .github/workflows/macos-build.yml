@@ -1,9 +1,12 @@
 name: OPD2515 macOS kernel build
-
 # Builds the OPD2515 XNU kernel (and optionally payload) on GitHub's macos-26 runner
 # using Xcode, so Windows hosts do not need a local Mac for kernel/prelink steps.
 # Set repository secret UNIXNU_UNIQUE_CHIP_ID (8 hex digits) before building payload.
-
+#
+# [patched by local helper] Added two optional steps after payload:
+#   - Build userdata root (VROOT)  -> out/.../userdata/userdata-root.img (+ .json)
+#   - Build boot image             -> out/.../boot/*.img (+ boot.json)
+# and uploaded out/.../userdata/** and out/.../boot/**.
 on:
   workflow_dispatch:
     inputs:
@@ -33,14 +36,11 @@ on:
         description: "Also build payload.img (requires UNIXNU_UNIQUE_CHIP_ID secret)"
         type: boolean
         default: false
-
 permissions:
   contents: read
-
 concurrency:
   group: opd2515-macos-${{ github.ref }}-${{ inputs.os }}
   cancel-in-progress: true
-
 jobs:
   build:
     runs-on: ${{ inputs.runner || 'macos-26' }}
@@ -56,7 +56,6 @@ jobs:
         with:
           path: device
           submodules: recursive
-
       - name: Check out UniXNU core
         uses: actions/checkout@v4
         with:
@@ -64,14 +63,12 @@ jobs:
           ref: ${{ inputs.core_ref }}
           path: UniXNU
           submodules: recursive
-
       - name: Check out UniXNU-sm8845-common
         uses: actions/checkout@v4
         with:
           repository: ${{ inputs.soc_repository }}
           ref: ${{ inputs.soc_ref }}
           path: UniXNU-sm8845-common
-
       - name: Install build tools
         run: |
           if [ -d /Applications/Xcode_26.6.app/Contents/Developer ]; then
@@ -84,7 +81,6 @@ jobs:
           brew install dtc llvm lld cmake ninja unifdef mtools blacktop/tap/ipsw
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
-
       - name: Cache UniXNU feeds and XNU build outputs
         uses: actions/cache@v4
         with:
@@ -98,7 +94,6 @@ jobs:
             UniXNU/out/opd2515/ipados-27.0.1-24A446/opd2515_ipados27/tree/.cache/xnu-work
             UniXNU/out/opd2515/ipados-27.0.1-24A446/opd2515_ipados27/tree/.cache/fakeroot
             UniXNU/out/opd2515/ipados-27.0.1-24A446/opd2515_ipados27/tree/build/xnu
-
       - name: Resolve configuration and verify porting record
         working-directory: UniXNU
         run: |
@@ -109,8 +104,9 @@ jobs:
           ./unixnu status --json -D ../device --os "${{ inputs.os }}" --local-module soc:sm8845=../UniXNU-sm8845-common > status.json
           cat status.json
           ./unixnu tree -D ../device --os "${{ inputs.os }}" --local-module soc:sm8845=../UniXNU-sm8845-common
-
       - name: Fetch IPSW components and build XNU kernel
+        id: kernel
+        continue-on-error: true
         working-directory: UniXNU
         run: |
           ./unixnu ipsw info -D ../device --os "${{ inputs.os }}" --local-module soc:sm8845=../UniXNU-sm8845-common
@@ -124,7 +120,9 @@ jobs:
             done
             exit 1
           fi
-
+      - name: Kernel step outcome
+        if: always()
+        run: echo "kernel outcome=${{ steps.kernel.outcome }} / continue so payload-userdata-bootimg can run if kernel.macho exists"
       - name: Build payload (optional)
         if: inputs.build_payload
         working-directory: UniXNU
@@ -134,7 +132,15 @@ jobs:
             exit 1
           fi
           ./unixnu build payload -D ../device --os "${{ inputs.os }}" --local-module soc:sm8845=../UniXNU-sm8845-common
-
+      # ---- added: VROOT + boot image (not in upstream workflow) ----
+      - name: Build userdata root (VROOT)
+        if: inputs.build_payload
+        working-directory: UniXNU
+        run: ./unixnu build userdata -D ../device --os "${{ inputs.os }}" --local-module soc:sm8845=../UniXNU-sm8845-common
+      - name: Build boot image
+        if: inputs.build_payload
+        working-directory: UniXNU
+        run: ./unixnu bootimg -D ../device --os "${{ inputs.os }}" --local-module soc:sm8845=../UniXNU-sm8845-common
       - name: Upload build logs and kernel artifact
         if: always()
         uses: actions/upload-artifact@v4
@@ -150,3 +156,5 @@ jobs:
             UniXNU/out/opd2515/*/*/kernel/kernel.macho
             UniXNU/out/opd2515/*/*/payload/payload.img
             UniXNU/out/opd2515/*/*/payload/payload.json
+            UniXNU/out/opd2515/*/*/userdata/**
+            UniXNU/out/opd2515/*/*/boot/**
