@@ -36,7 +36,7 @@ jobs:
           path: UniXNU-sm8845-common
       - name: Install build tools
         run: |
-          brew install dtc llvm lld cmake ninja unifdef mtools python@3.13
+          brew install dtc llvm lld cmake ninja unifdef mtools coreutils python@3.13
           echo "$(brew --prefix python@3.13)/bin" >> "$GITHUB_PATH"
           python3 --version
           clang --version
@@ -57,9 +57,26 @@ jobs:
           test -f "$EDK2/MdePkg/MdePkg.dec"
           export UNIXNU_EDK2="$EDK2"
           export UNIXNU_OUT="$RUNNER_TEMP/unixnu-out"
-          LLVM_BIN="$(brew --prefix llvm)/bin/"
+          # Homebrew 把 lld 拆成独立 formula：lld-link 不在 `brew --prefix llvm`/bin 里，
+          # 而 EDK2 CLANGPDB 工具链要求 $(CLANG_BIN)lld-link 存在。这里把两个 bin 合成一个目录。
+          TOOL_BIN="$RUNNER_TEMP/llvm-toolchain-bin"
+          rm -rf "$TOOL_BIN"; mkdir -p "$TOOL_BIN"
+          for d in "$(brew --prefix llvm)/bin" "$(brew --prefix lld)/bin"; do
+            test -d "$d" || continue
+            for f in "$d"/*; do
+              b="$(basename "$f")"
+              [ -e "$TOOL_BIN/$b" ] || ln -s "$f" "$TOOL_BIN/$b"
+            done
+          done
+          LLVM_BIN="$TOOL_BIN/"
           echo "LLVM_BIN=$LLVM_BIN"
-          test -x "${LLVM_BIN}clang" && test -x "${LLVM_BIN}llvm-lib"
+          for t in clang llvm-lib lld-link; do test -x "${LLVM_BIN}${t}" || { echo "missing ${LLVM_BIN}${t}"; exit 1; }; done
+          # macOS 没有 nproc / truncate（build-bds-efi.sh 里都用到），用 GNU coreutils 提供
+          GNUBIN="$(brew --prefix coreutils)/libexec/gnubin"
+          test -x "$GNUBIN/nproc" && test -x "$GNUBIN/truncate"
+          export PATH="$TOOL_BIN:$GNUBIN:$PATH"
+          command -v nproc truncate mformat mcopy mdir
+          ls -l "${LLVM_BIN}lld-link" "${LLVM_BIN}clang" "${LLVM_BIN}llvm-lib"
           sed -i '' "s|CLANG_BIN=/usr/bin/|CLANG_BIN=${LLVM_BIN}|g" device/tools/build-bds-efi.sh
           grep -n CLANG_BIN device/tools/build-bds-efi.sh
           bash device/tools/build-bds-efi.sh
