@@ -82,3 +82,4 @@ print('empty gpuaddon:', out.stat().st_size, 'bytes')
             device/out/kernel.macho.trustcache
             device/out/kernel.macho.trustcache.json
             device/out/kernel.macho.gpuaddon
+# refresh dispatch trigger
