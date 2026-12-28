@@ -57,6 +57,11 @@ jobs:
           test -f "$EDK2/MdePkg/MdePkg.dec"
           export UNIXNU_EDK2="$EDK2"
           export UNIXNU_OUT="$RUNNER_TEMP/unixnu-out"
+          LLVM_BIN="$(brew --prefix llvm)/bin/"
+          echo "LLVM_BIN=$LLVM_BIN"
+          test -x "${LLVM_BIN}clang" && test -x "${LLVM_BIN}llvm-lib"
+          sed -i '' "s|CLANG_BIN=/usr/bin/|CLANG_BIN=${LLVM_BIN}|g" device/tools/build-bds-efi.sh
+          grep -n CLANG_BIN device/tools/build-bds-efi.sh
           bash device/tools/build-bds-efi.sh
       - name: Build trustcache bundle and empty GPU addon
         run: |
