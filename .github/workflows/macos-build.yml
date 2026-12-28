@@ -122,7 +122,7 @@ jobs:
           fi
       - name: Kernel step outcome
         if: always()
-        run: echo "kernel outcome=${{ steps.kernel.outcome }} / continue so payload-userdata-bootimg can run if kernel.macho exists"
+        run: echo "kernel outcome=${{ steps.kernel.outcome }} / continue so payload can run if kernel.macho exists"
       - name: Build payload (optional)
         if: inputs.build_payload
         working-directory: UniXNU
@@ -131,16 +131,7 @@ jobs:
             echo "Set repository secret UNIXNU_UNIQUE_CHIP_ID (8 hex digits) to build payload." >&2
             exit 1
           fi
-              ./unixnu build payload --data-ramdisk ../device/scratch-data-ipados27-306g.img -D ../device --os "${{ inputs.os }}" --local-module soc:sm8845=../UniXNU-sm8845-common
-      # ---- added: VROOT + boot image (not in upstream workflow) ----
-      - name: Build userdata root (VROOT)
-        if: inputs.build_payload
-        working-directory: UniXNU
-        run: ./unixnu build userdata -D ../device --os "${{ inputs.os }}" --local-module soc:sm8845=../UniXNU-sm8845-common
-      - name: Build boot image
-        if: inputs.build_payload
-        working-directory: UniXNU
-        run: ./unixnu bootimg -D ../device --os "${{ inputs.os }}" --local-module soc:sm8845=../UniXNU-sm8845-common
+          ./unixnu build payload --data-ramdisk ../device/scratch-data-ipados27-306g.img -D ../device --os "${{ inputs.os }}" --local-module soc:sm8845=../UniXNU-sm8845-common
       - name: Upload build logs and kernel artifact
         if: always()
         uses: actions/upload-artifact@v4
@@ -156,5 +147,3 @@ jobs:
             UniXNU/out/opd2515/*/*/kernel/kernel.macho
             UniXNU/out/opd2515/*/*/payload/payload.img
             UniXNU/out/opd2515/*/*/payload/payload.json
-            UniXNU/out/opd2515/*/*/userdata/**
-            UniXNU/out/opd2515/*/*/boot/**
