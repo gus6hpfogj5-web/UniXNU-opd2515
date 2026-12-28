@@ -40,7 +40,7 @@ permissions:
   contents: read
 concurrency:
   group: opd2515-macos-${{ github.ref }}-${{ inputs.os }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 jobs:
   build:
     runs-on: ${{ inputs.runner || 'macos-26' }}
@@ -131,7 +131,7 @@ jobs:
             echo "Set repository secret UNIXNU_UNIQUE_CHIP_ID (8 hex digits) to build payload." >&2
             exit 1
           fi
-          ./unixnu build payload -D ../device --os "${{ inputs.os }}" --local-module soc:sm8845=../UniXNU-sm8845-common
+              ./unixnu build payload --data-ramdisk ../device/scratch-data-ipados27-306g.img -D ../device --os "${{ inputs.os }}" --local-module soc:sm8845=../UniXNU-sm8845-common
       # ---- added: VROOT + boot image (not in upstream workflow) ----
       - name: Build userdata root (VROOT)
         if: inputs.build_payload
