@@ -97,7 +97,7 @@ title = "OPPO Pad mini (OPD2515) - iPadOS 27"
 # 5.5 GiB bring-up DRAM window at 0x980000000..0xAE0000000; stays strictly below
 # Android's qcom_ramoops persistent console region (0xAFFDC0000..0xAFFFFFFFF).
 dram_size = "0x160000000"
-panic_screen = true
+panic_screen = false
 timeout = 5
 kernel_args = [
   "-v", "serial=3", "debug=0x14e", "smp=1", "armcpu-self-ipi=1",
