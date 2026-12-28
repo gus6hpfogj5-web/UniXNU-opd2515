@@ -1,0 +1,84 @@
+name: OPD2515 macOS EFI build
+# Builds the BDS-enabled UniXNU.efi + standalone DarwinBoot.efi on a macOS runner,
+# plus the trustcache bundle and a placeholder NGPUADD2 GPU addon needed by
+# setup_dualboot_p17.py. Does NOT touch any device.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: opd2515-efi-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 180
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: 1
+    steps:
+      - name: Check out device repository
+        uses: actions/checkout@v4
+        with:
+          path: device
+          submodules: recursive
+      - name: Check out UniXNU core
+        uses: actions/checkout@v4
+        with:
+          repository: UniXNU/UniXNU
+          ref: 46e733132a52b16fb92f12802cfbe244814e6f2b
+          path: UniXNU
+          submodules: recursive
+      - name: Check out UniXNU-sm8845-common
+        uses: actions/checkout@v4
+        with:
+          repository: nansi00/UniXNU-sm8845-common
+          ref: main
+          path: UniXNU-sm8845-common
+      - name: Install build tools
+        run: |
+          brew install dtc llvm lld cmake ninja unifdef mtools python@3.13
+          echo "$(brew --prefix python@3.13)/bin" >> "$GITHUB_PATH"
+          python3 --version
+          clang --version
+          xcodebuild -version
+      - name: Fetch EDK2 (mu_basecore) only
+        working-directory: UniXNU
+        run: |
+          ./unixnu defconfig opd2515_ipados27_defconfig -D ../device --os 27 --local-module soc:sm8845=../UniXNU-sm8845-common
+          ./unixnu fetch edk2 -D ../device --os 27 --local-module soc:sm8845=../UniXNU-sm8845-common
+          find out/feeds -maxdepth 1 -type d -name 'mu_basecore-*'
+      - name: Build BDS UniXNU.efi and DarwinBoot.efi
+        run: |
+          set -euo pipefail
+          EDK2_REL="$(find UniXNU/out/feeds -maxdepth 1 -type d -name 'mu_basecore-*' | head -n 1)"
+          test -n "$EDK2_REL"
+          EDK2="$(pwd)/$EDK2_REL"
+          echo "EDK2=$EDK2"
+          test -f "$EDK2/MdePkg/MdePkg.dec"
+          export UNIXNU_EDK2="$EDK2"
+          export UNIXNU_OUT="$RUNNER_TEMP/unixnu-out"
+          bash device/tools/build-bds-efi.sh
+      - name: Build trustcache bundle and empty GPU addon
+        run: |
+          set -euo pipefail
+          python3 UniXNU/scripts/bundle-ipsw-trust.py \
+            device/out/kernel.macho.trustcache \
+            device/043-68950-668.dmg.aea.trustcache \
+            device/043-69086-713.dmg.aea.trustcache
+          python3 -c "
+import struct, pathlib
+out = pathlib.Path('device/out/kernel.macho.gpuaddon')
+out.write_bytes(b'NGPUADD2' + struct.pack('<IIQ', 0, 0, 0))
+print('empty gpuaddon:', out.stat().st_size, 'bytes')
+"
+      - name: Upload EFI kit inputs
+        uses: actions/upload-artifact@v4
+        with:
+          name: opd2515-efi-kit-${{ github.run_id }}
+          retention-days: 7
+          path: |
+            device/out/UniXNU-bds.efi
+            device/out/DarwinBoot.efi
+            device/out/kernel.macho.trustcache
+            device/out/kernel.macho.trustcache.json
+            device/out/kernel.macho.gpuaddon
